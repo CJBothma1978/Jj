@@ -1,0 +1,176 @@
+globals:
+  - id: code_to_relay_map
+    type: std::map<std::string, std::string>
+    restore_value: false
+    initial_value: '{}'
+  - id: remote_db
+    type: std::string
+    restore_value: true
+    initial_value: ''
+  - id: learned_remote_codes
+    type: std::string
+    restore_value: true
+    initial_value: ''
+
+text_sensor:
+  - platform: template
+    name: "Manual Code Entry"
+    id: manual_code_entry
+    mode: text
+    optimistic: true
+    restore_value: false
+    initial_value: "00000000,00"
+    web_server:
+      sorting_group_id: ${sorting_group_id3}
+
+button:
+  - platform: template
+    name: "Print Database to Log"
+    id: print_db_button
+    on_press:
+      - lambda: |-
+          ESP_LOGI("remote", "FULL REMOTE DATABASE:");
+          ESP_LOGI("remote", "%s", id(remote_db).c_str());
+    web_server:
+      sorting_group_id: ${sorting_group_id3}
+  - platform: template
+    name: "Toggle Learning Mode"
+    id: learning_mode_button
+    on_press:
+      - lambda: |-
+          id(learning_mode) = !id(learning_mode);
+          ESP_LOGI("remote", "Learning mode: %s", id(learning_mode) ? "ON" : "OFF");
+    web_server:
+      sorting_group_id: ${sorting_group_id3}
+  - platform: template
+    name: "Clear Remote Database"
+    id: clear_db_button
+    on_press:
+      - lambda: |-
+          id(remote_db) = "";
+          ESP_LOGI("remote", "Remote database cleared");
+    web_server:
+      sorting_group_id: ${sorting_group_id3}
+
+script:
+  - id: trigger_action
+    mode: single
+    then:
+      - if:
+          condition:
+            binary_sensor.is_on: close_sensor
+          then:
+            - logger.log: "Close sensor ON → opening gate"
+            - script.execute: pulse_open
+      - if:
+          condition:
+            binary_sensor.is_on: stop_sensor
+          then:
+            - logger.log: "Stop sensor ON → stopping gate"
+            - script.execute: stopgate
+      - if:
+          condition:
+            and:
+              - binary_sensor.is_off: close_sensor
+              - binary_sensor.is_off: stop_sensor
+          then:
+            - logger.log: "Sensors clear → closing gate"
+            - script.execute: pulse_close
+  - id: gate_toggle
+    mode: single
+    then:
+      - if:
+          condition:
+            - binary_sensor.is_on: close_sensor
+            - binary_sensor.is_on: stop_sensor
+          then:
+            - logger.log: "Both sensors ON → opening gate"
+            - script.execute: opengate
+      - if:
+          condition:
+            - binary_sensor.is_off: close_sensor
+            - binary_sensor.is_off: stop_sensor
+            - binary_sensor.is_off: close_Status
+            - binary_sensor.is_on: open_Status
+          then:
+            - logger.log: "Gate open, all clear → stop gate"
+            - script.execute: stopgate
+      - if:
+          condition:
+            - binary_sensor.is_off: close_sensor
+            - binary_sensor.is_on: stop_sensor
+          then:
+            - logger.log: "Gate closed → closing gate"
+            - script.execute: closegate
+      - if:
+          condition:
+            - binary_sensor.is_off: close_sensor
+            - binary_sensor.is_off: stop_sensor
+            - binary_sensor.is_on: close_Status
+            - binary_sensor.is_off: open_Status
+          then:
+            - logger.log: "Gate closing → stop and open"
+            - script.execute: stopgate
+            - delay: 1s
+            - script.execute: opengate
+      - if:
+          condition:
+            - binary_sensor.is_off: close_sensor
+            - binary_sensor.is_off: stop_sensor
+            - binary_sensor.is_off: close_Status
+            - binary_sensor.is_off: open_Status
+          then:
+            - logger.log: "Gate midway → stop and close"
+            - script.execute: stopgate
+            - delay: 1s
+            - script.execute: closegate
+
+remote_receiver:
+  - id: rcvr
+    pin:
+      number: ${remote_receiver_pin}
+    dump: [keeloq]
+    on_keeloq:
+      - then:
+          - lambda: |-
+              char keybuf[32];
+              sprintf(keybuf, "%08lX,%02X", x.address, x.command);
+              std::string key = keybuf;
+
+              if (id(learning_mode)) {
+                if (id(remote_db).find(key) == std::string::npos) {
+                  if (!id(remote_db).empty() && id(remote_db).back() != ';') {
+                    id(remote_db) += ";";
+                  }
+                  id(remote_db) += key;
+                  ESP_LOGI("remote", "NEW REMOTE STORED: %s", key.c_str());
+                } else {
+                  ESP_LOGD("remote", "REMOTE ALREADY EXISTS: %s", key.c_str());
+                }
+                return;
+              }
+
+              if (id(remote_db).find(key) != std::string::npos) {
+                ESP_LOGI("remote", "MATCH FOUND: %s", key.c_str());
+                id(gate_toggle).execute();
+              } else {
+                ESP_LOGW("remote", "UNKNOWN REMOTE: %s", key.c_str());
+              }
+          - logger.log:
+              format: Gate remote pressed
+              level: DEBUG
+          - homeassistant.event:
+              event: esphome.keeloq_packet
+              data:
+                address: !lambda "return x.address;"
+                command: !lambda "return x.command;"
+          - logger.log:
+              format: 'on_keeloq: %lu %lu %u'
+              args:
+                - !lambda "return (uint32_t)x.encrypted;"
+                - !lambda "return (uint32_t)x.address;"
+                - !lambda "return x.command;"
+              level: DEBUG
+    tolerance: 25%
+    filter: 50us
+    idle: 10ms

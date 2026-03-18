@@ -1,0 +1,223 @@
+substitutions:
+  sorting_group_id0: main
+  sorting_group_id1: maincontroll
+  sorting_group_id2: sensors
+  sorting_group_id3: programandclean
+  sorting_group_id4: command
+  sorting_group_id5: oldcommands
+  device_ip_address: !secret ip102
+  device_internal_name: !secret internal_name102
+  device_name: !secret esphome_device_name102
+  device_friendly_name: !secret esphome_device_friendly_name102
+  switch1: gate_device_restart
+  switch2: Close
+  switch3: Spot
+  switch4: Open
+  number: "102"
+  d0_t1: d2_t1
+  d0_t2: d2_t2
+  d0_t11: ${device_name}_device_restart1
+  d0_t21: ${device_name}_safe_mode1
+  remote_receiver_pin: "21"
+
+globals:
+  - id: gate_position
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: gate_state
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: close_attempts
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: action_in_progress
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: remote_db
+    type: std::string
+    restore_value: true
+    initial_value: ''
+  - id: learning_mode
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+packages:
+  base: !include 111.yml
+  remote_logic: !include remote_logic.yml
+
+sensor:
+  - platform: template
+    name: gate_position2
+    lambda: 'return id(gate_position);'
+    update_interval: 5s
+  - platform: template
+    name: gate_state2
+    lambda: 'return id(gate_state);'
+    update_interval: 5s
+  - platform: template
+    name: close_attempts2
+    lambda: 'return id(close_attempts);'
+    update_interval: 5s
+  - platform: template
+    name: action_in_progress2
+    lambda: 'return id(action_in_progress);'
+    update_interval: 5s
+
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: 32
+      mode: input
+      inverted: true
+    name: STOP Sensor
+    id: stop_sensor
+    on_press:
+      then:
+        - script.execute: stopgate
+        - logger.log: "Stop sensor triggered"
+    disabled_by_default: false
+  - platform: gpio
+    id: close_sensor
+    pin:
+      number: 35
+      mode: input
+      inverted: true
+    name: CLOSE Sensor
+    disabled_by_default: false
+  - platform: template
+    name: "open Status"
+    id: open_Status
+    lambda: 'return id(Open).state;'
+  - platform: template
+    name: "close Status"
+    id: close_Status
+    lambda: 'return id(Close).state;'
+
+switch:
+  - platform: gpio
+    pin:
+      number: 18
+      mode: output
+    name: Gate Open
+    id: Open
+    interlock: [Close]
+    restore_mode: ALWAYS_OFF
+    interlock_wait_time: 2s
+  - platform: gpio
+    pin:
+      number: 19
+      mode: output
+    name: Gate Close
+    id: Close
+    interlock: [Open]
+    restore_mode: ALWAYS_OFF
+    interlock_wait_time: 2s
+
+button:
+  - platform: template
+    name: "Press Gate Close"
+    id: tocg
+    on_press:
+      - if:
+          condition:
+            binary_sensor.is_on: close_sensor
+          then:
+            - logger.log: "Gate close button: Sensor ON → opening gate"
+            - script.execute: opengate
+          else:
+            - logger.log: "Gate close button: Sensor OFF → closing gate"
+            - script.execute: pulse_close
+    web_server:
+      sorting_group_id: controll
+  - platform: template
+    name: Press Gate Open
+    on_press:
+      - script.execute: opengate
+    web_server:
+      sorting_group_id: controll
+  - platform: template
+    name: "Press stop Gate"
+    on_press:
+      - script.execute: stopgate
+    web_server:
+      sorting_group_id: controll
+
+script:
+  - id: stopgate
+    mode: restart
+    then:
+      - switch.turn_off: Open
+      - switch.turn_off: Close
+      - logger.log: "Gate stopped"
+  - id: opengate
+    mode: restart
+    then:
+      - switch.turn_on: Open
+  - id: closegate
+    mode: restart
+    then:
+      - switch.turn_on: Close
+  - id: pulse_open
+    mode: restart
+    then:
+      - switch.turn_on: Open
+      - delay: 500ms
+      - switch.turn_off: Open
+      - logger.log: "Gate pulsed open"
+  - id: pulse_close
+    mode: restart
+    then:
+      - switch.turn_on: Close
+      - delay: 500ms
+      - switch.turn_off: Close
+      - logger.log: "Gate pulsed close"
+  - id: evaluate_motion
+    mode: restart
+    then:
+      - script.execute: apply_state
+  - id: apply_state
+    mode: restart
+    then:
+      - switch.turn_off: Open
+      - switch.turn_off: Close
+      - delay: 400ms
+
+interval:
+  - interval: 180s
+    then:
+      - if:
+          condition:
+            - binary_sensor.is_off: close_sensor
+            - binary_sensor.is_off: stop_sensor
+            - binary_sensor.is_off: close_Status
+            - binary_sensor.is_off: open_Status
+          then:
+            - logger.log: "Auto close attempt triggered"
+            - script.execute: closegate
+
+web_server:
+  sorting_groups:
+    - id: ${sorting_group_id0}
+      name: Main
+      sorting_weight: -100
+    - id: ${sorting_group_id1}
+      name: Main controll
+      sorting_weight: -99.9
+    - id: ${sorting_group_id2}
+      name: Sensors
+      sorting_weight: -99.8
+    - id: ${sorting_group_id3}
+      name: Program and Clean
+      sorting_weight: -99.7
+    - id: ${sorting_group_id4}
+      name: COMMAND
+      sorting_weight: -99.6
+    - id: ${sorting_group_id5}
+      name: OLD COMMANDS
+      sorting_weight: -99.5
+  log: True
