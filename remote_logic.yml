@@ -159,18 +159,6 @@ remote_receiver:
           - logger.log:
               format: Gate remote pressed
               level: DEBUG
-          - homeassistant.event:
-              event: esphome.keeloq_packet
-              data:
-                address: !lambda "return x.address;"
-                command: !lambda "return x.command;"
-          - logger.log:
-              format: 'on_keeloq: %lu %lu %u'
-              args:
-                - !lambda "return (uint32_t)x.encrypted;"
-                - !lambda "return (uint32_t)x.address;"
-                - !lambda "return x.command;"
-              level: DEBUG
     tolerance: 25%
     filter: 50us
     idle: 10ms

@@ -37,14 +37,6 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
-  - id: remote_db
-    type: std::string
-    restore_value: true
-    initial_value: ''
-  - id: learning_mode
-    type: bool
-    restore_value: false
-    initial_value: 'false'
 
 packages:
   base: !include 111.yml
@@ -81,6 +73,7 @@ binary_sensor:
         - script.execute: stopgate
         - logger.log: "Stop sensor triggered"
     disabled_by_default: false
+    interrupt_type: ANY
   - platform: gpio
     id: close_sensor
     pin:
