@@ -1,8 +1,4 @@
 globals:
-  - id: code_to_relay_map
-    type: std::map<std::string, std::string>
-    restore_value: false
-    initial_value: '{}'
   - id: remote_db
     type: std::string
     restore_value: true
@@ -11,6 +7,10 @@ globals:
     type: std::string
     restore_value: true
     initial_value: ''
+  - id: learning_mode
+    type: bool
+    restore_value: false
+    initial_value: 'false'
 
 text_sensor:
   - platform: template
